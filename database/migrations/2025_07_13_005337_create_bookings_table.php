@@ -25,7 +25,7 @@ return new class extends Migration
             $table->string('arrival_status')->default('waiting'); 
             $table->string('booking_status')->default('active'); 
 
-            $table->enum('payment_status', ['pending', 'paid', 'failed', 'refunded'])->default('pending'); // Tambahan
+            // $table->enum('payment_status', ['pending', 'paid', 'failed', 'refunded'])->default('pending'); // Tambahan
 
             $table->unsignedInteger('total_price')->default(0);
             $table->unsignedInteger('total_duration_minutes')->default(0)->nullable(); 

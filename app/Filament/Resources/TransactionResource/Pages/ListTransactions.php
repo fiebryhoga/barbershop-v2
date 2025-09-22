@@ -15,7 +15,7 @@ class ListTransactions extends ListRecords
         return [
             Action::make('Print')
                 ->label('🖨️ Print')
-                ->action(fn () => null) // Tidak ada aksi backend
+                ->action(fn () => null)
                 ->extraAttributes(['onclick' => 'window.print()'])
                 ->color('gray')
         ];

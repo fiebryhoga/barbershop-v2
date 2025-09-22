@@ -21,7 +21,6 @@ class BookingsChart extends ChartWidget
     protected function getData(): array
     {
         $data = $this->getBookingDataForLastDays(7);
-
         return [
             'datasets' => [
                 [
@@ -36,11 +35,9 @@ class BookingsChart extends ChartWidget
         ];
     }
 
-    protected function getBookingDataForLastDays(int $days): array
-    {
+    protected function getBookingDataForLastDays(int $days): array {
         $endDate = Carbon::today(config('app.timezone'));
         $startDate = $endDate->copy()->subDays($days - 1);
-
         $dates = [];
         $currentDate = $startDate->copy();
 

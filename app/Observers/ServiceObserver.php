@@ -7,13 +7,11 @@ use Illuminate\Support\Carbon;
 
 class ServiceObserver
 {
-    public function created(Service $service): void
-    {
-       
+    public function created(Service $service): void {
+       //
     }
 
-    public function updated(Service $service): void
-    {
+    public function updated(Service $service): void {
         $changes = $service->getChanges();
         if (empty($changes)) return;
 
@@ -27,12 +25,9 @@ class ServiceObserver
         if (isset($changes['name'])) {
             $description .= 'Nama layanan diubah menjadi "' . $changes['name'] . '". ';
         }
-
-       
     }
 
-    public function deleted(Service $service): void
-    {
-       
+    public function deleted(Service $service): void {
+        // 
     }
 }

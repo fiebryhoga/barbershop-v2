@@ -8,16 +8,13 @@
                 </p>
             </div>
 
-<form method="POST" action="{{ route('booking.confirm') }}">
+            <form method="POST" action="{{ route('booking.confirm') }}">
                 @csrf
-                
-                
                 @foreach ($selectedServices as $service)
                     <input type="hidden" name="services[]" value="{{ $service->id }}">
                 @endforeach
                 <input type="hidden" name="booking_date" value="{{ $bookingDate->toDateString() }}">
 
-                
                 <div class="bg-gray-50 p-6 rounded-lg shadow-inner border border-gray-200">
                     <h3 class="text-xl font-bold text-gray-900 mb-4">Ringkasan Pilihan Anda:</h3>
                     <ul class="space-y-2">

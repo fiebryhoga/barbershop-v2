@@ -1,7 +1,6 @@
 <?php
 
 namespace App\Filament\Widgets;
-
 use App\Filament\Resources\BookingResource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -14,16 +13,13 @@ class TodayBookingsWidget extends BaseWidget
     
     protected int | string | array $columnSpan = 'full';
 
-    public function getTableQuery(): Builder
-    {
-        
+    public function getTableQuery(): Builder {
         return BookingResource::getModel()::query()
             ->whereDate('booking_date', today())
             ->orderBy('booking_time');
     }
 
-    protected function getTableColumns(): array
-    {
+    protected function getTableColumns(): array {
         return [
             Tables\Columns\TextColumn::make('queue_number')
                 ->label('No. Antrean'),

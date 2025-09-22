@@ -45,32 +45,14 @@ class Booking extends Model implements Sortable
         'shifted_by_admin' => 'boolean', 
     ];
 
-    public function getTotalDurationMinutesAttribute(): int
-    {
+    public function getTotalDurationMinutesAttribute(): int {
         return $this->services->sum('duration_minutes');
     }
 
-    protected static function boot()
-    {
+    protected static function boot() {
         parent::boot();
-
         static::creating(function ($booking) {
-            $bookingDateFormatted = $booking->booking_date->format('dm');
-            $prefix = 'BB-' . $bookingDateFormatted . '-';
-
-            $lastBookingWithSequence = self::whereDate('booking_date', $booking->booking_date)
-                                           ->whereNotNull('queue_number')
-                                           ->where('queue_number', 'LIKE', $prefix . '%')
-                                           ->orderByRaw("CAST(SUBSTRING_INDEX(queue_number, '-', -1) AS UNSIGNED) DESC")
-                                           ->first();
-
-            $nextSequence = 1;
-            if ($lastBookingWithSequence && $lastBookingWithSequence->queue_number) {
-                $lastSequence = (int) substr($lastBookingWithSequence->queue_number, -2);
-                $nextSequence = $lastSequence + 1;
-            }
-            $booking->queue_number = $prefix . str_pad($nextSequence, 2, '0', STR_PAD_LEFT);
-            
+    
             if (empty($booking->customer_name)) {
                 if ($booking->booking_type === 'online' && !empty($booking->user_id)) {
                     $user = User::find($booking->user_id);
@@ -81,7 +63,6 @@ class Booking extends Model implements Sortable
                     $booking->customer_name = 'Unknown Customer';
                 }
             }
-
             if (is_null($booking->total_duration_minutes) && !empty($booking->services)) {
                 $booking->total_duration_minutes = $booking->getTotalDurationMinutesAttribute();
             } elseif (is_null($booking->total_duration_minutes)) {
@@ -102,65 +83,51 @@ class Booking extends Model implements Sortable
         });
     }
 
-    public function user(): BelongsTo
-    {
+    public function user(): BelongsTo {
         return $this->belongsTo(User::class);
     }
 
-    public function services(): BelongsToMany
-    {
+    public function services(): BelongsToMany {
         return $this->belongsToMany(Service::class);
     }
 
-    public function buildSortQuery()
-    {
+    public function buildSortQuery() {
         return static::query()
             ->whereDate('booking_date', $this->booking_date)
             ->whereIn('booking_status', ['active', 'waiting', 'arrived', 'late']);
     }
 
-    public static function recalculateQueueNumbersAndSortOrder(string $dateString): void
-    {
-        $bookingsForRecalculation = Booking::whereDate('booking_date', $dateString)
-                                ->whereIn('booking_status', ['active']) 
-                                ->orderBy('sort_order', 'asc') 
+    
+    public static function recalculateQueueNumbersAndSortOrder(string $dateString): void { 
+        $bookingsToOrder = Booking::whereDate('booking_date', $dateString)
+                                ->where('payment_status', 'paid')
+                                ->where('booking_status', 'active')
+                                ->orderByRaw('booking_time IS NULL ASC') 
+                                ->orderBy('booking_time', 'asc')         
                                 ->get();
-
-        $shopOpenTime = \Illuminate\Support\Carbon::parse(self::getDailyShopOpenTime(\Illuminate\Support\Carbon::parse($dateString)));
-        $currentServiceTime = $shopOpenTime->copy(); 
         $currentSortOrder = 1;
 
-        foreach ($bookingsForRecalculation as $booking) {
-            $booking->sort_order = $currentSortOrder++; 
-            $booking->estimated_turn_time = $currentServiceTime->copy();
-            $currentServiceTime->addMinutes($booking->total_duration_minutes);
-            $booking->saveQuietly(); 
+        foreach ($bookingsToOrder as $booking) {
+            
+            Booking::where('id', $booking->id)->update([
+                'sort_order' => $currentSortOrder
+            ]);
+            $currentSortOrder++;
         }
 
-        $nonActiveBookings = Booking::whereDate('booking_date', $dateString)
-                                    ->whereIn('booking_status', ['completed', 'cancelled'])
-                                    ->get();
-
-        foreach ($nonActiveBookings as $booking) {
-            if (!is_null($booking->sort_order) || !is_null($booking->estimated_turn_time)) {
-                $booking->sort_order = null; 
-                $booking->estimated_turn_time = null; 
-                $booking->saveQuietly();
-            }
-        }
+        Booking::whereDate('booking_date', $dateString)
+            ->whereIn('booking_status', ['completed', 'cancelled'])
+            ->update(['sort_order' => null]);
     }
 
-    public static function getDailyShopOpenTime(\Illuminate\Support\Carbon $date): string
-    {
-       
-
+    public static function getDailyShopOpenTime(\Illuminate\Support\Carbon $date): string {
         $defaultOpenTime = \App\Models\Setting::where('key', 'default_open_time')->first();
         $isShopClosedDefault = \App\Models\Setting::where('key', 'is_barbershop_closed_default')->first();
 
         if ($isShopClosedDefault && $isShopClosedDefault->value === '1') {
             return '00:00:00';
         }
-        
+
         return $defaultOpenTime ? \Illuminate\Support\Carbon::parse($defaultOpenTime->value)->format('H:i:s') : '09:00:00';
     }
 }

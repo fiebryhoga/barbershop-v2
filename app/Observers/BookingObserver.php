@@ -7,16 +7,12 @@ use Illuminate\Support\Carbon;
 
 class BookingObserver
 {
-    public function created(Booking $booking): void
-    {
-        
+    public function created(Booking $booking): void {
         $bookingDate = $booking->booking_date->setTimezone(config('app.timezone'));
         $bookingTime = $booking->booking_time ? $booking->booking_time->setTimezone(config('app.timezone')) : null;
-
     }
 
-    public function updated(Booking $booking): void
-    {
+    public function updated(Booking $booking): void {
         $changes = $booking->getChanges();
         $original = $booking->getOriginal();
 
@@ -56,12 +52,6 @@ class BookingObserver
                 $description = 'Admin menandai ' . $booking->customer_name . ' (Kode: ' . $booking->queue_number . ') TERLAMBAT.';
             }
         }
-
-        if (isset($changes['sort_order'])) {
-            $oldSortOrder = $original['sort_order'] ?? 'N/A';
-            $newSortOrder = $changes['sort_order'] ?? 'N/A';
-            $description = 'Admin MENGUBAH URUTAN booking ' . $booking->customer_name . ' (Kode: ' . $booking->queue_number . ') dari posisi ' . $oldSortOrder . ' menjadi ' . $newSortOrder . '.';
-        }
         
         if (isset($changes['booking_time'])) {
             
@@ -75,7 +65,5 @@ class BookingObserver
         } elseif (empty($description)) {
             $description = 'Admin memperbarui detail booking ' . $booking->customer_name . ' (Kode: ' . $booking->queue_number . ').';
         }
-
-       
     }
 }

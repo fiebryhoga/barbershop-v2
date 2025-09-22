@@ -38,8 +38,6 @@ class UserResource extends Resource
                     ->maxLength(255)
                     ->unique(ignoreRecord: true),
 
-            
-
                 Forms\Components\TextInput::make('password')
                     ->label('Password')
                     ->password()

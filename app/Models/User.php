@@ -39,16 +39,14 @@ class User extends Authenticatable
      *
      * @return array<string, string>
      */
-    protected function casts(): array
-    {
+    protected function casts(): array {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
 
-    public function bookings(): HasMany
-{
-    return $this->hasMany(Booking::class);
-}
+    public function bookings(): HasMany {
+        return $this->hasMany(Booking::class);
+    }
 }

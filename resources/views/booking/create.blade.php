@@ -52,7 +52,7 @@
                     
                     calculateTotalPrice() {
                         this.totalPrice = this.services.filter(service => this.selectedServiceIds.includes(service.id))
-                                                    .reduce((sum, service) => sum + service.price, 0);
+                        .reduce((sum, service) => sum + service.price, 0);
                     },
 
                     async fetchShopHours() {
@@ -165,7 +165,20 @@
                     getMinBookingDate() {
                         const today = new Date();
                         return today.toISOString().split('T')[0];
+                    },
+                    getShopHoursMessage() {
+                        if (!this.bookingDate) {
+                            return '';
+                        }
+                        if (this.isShopClosed) {
+                            return 'Toko tutup pada tanggal yang dipilih.';
+                        }
+                        if (this.openTime && this.closeTime) {
+                            return `Jam operasional: ${this.openTime} - ${this.closeTime}.`;
+                        }
+                        return 'Memeriksa jam operasional...'; // Pesan saat sedang loading
                     }
+
                 }"
                 x-init="
                     calculateTotalPrice();

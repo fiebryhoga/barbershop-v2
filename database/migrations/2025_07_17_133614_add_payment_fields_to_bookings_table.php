@@ -9,8 +9,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('bookings', function (Blueprint $table) {
-            $table->string('payment_status')->default('unpaid'); // unpaid, paid, pending, failed
-            $table->string('payment_method')->nullable();
+            $table->enum('payment_status', ['pending', 'paid', 'unpaid', 'failed', 'refunded'])->default('unpaid'); // Gunakan enum yang lebih baik
+        $table->string('payment_method')->nullable();
             $table->string('midtrans_order_id')->nullable();
             $table->string('midtrans_transaction_id')->nullable();
         });

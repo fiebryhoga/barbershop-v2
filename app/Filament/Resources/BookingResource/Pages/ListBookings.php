@@ -26,10 +26,16 @@ class ListBookings extends ListRecords
     {
         return [
             'active' => Tab::make('Antrean Aktif')
-                ->modifyQueryUsing(fn (Builder $query) => $query->where('booking_status', 'active')->whereDate('booking_date', today())->orderBy('sort_order', 'asc'))
-                
-                ->badge(Booking::query()->where('booking_status', 'active')->count()) 
-                
+                ->modifyQueryUsing(fn (Builder $query) => $query
+                    ->where('booking_status', 'active')
+                    ->where('payment_status', 'paid') 
+                    ->whereDate('booking_date', today())
+                    ->orderBy('sort_order', 'asc'))
+                ->badge(Booking::query()
+                    ->where('booking_status', 'active')
+                    ->where('payment_status', 'paid') 
+                    ->whereDate('booking_date', today())
+                    ->count())
                 ->badgeColor('primary'),
 
             'completed' => Tab::make('Riwayat Selesai')
@@ -45,12 +51,11 @@ class ListBookings extends ListRecords
                 ->badge(Booking::query()->where('booking_status', 'cancelled')->count()) 
                 
                 ->badgeColor('danger'),
-            
-            'all' => Tab::make('Semua Booking')
-                ->modifyQueryUsing(fn (Builder $query) => $query->orderBy('booking_date', 'desc')->orderBy('queue_number', 'asc'))
-                
-                ->badge(Booking::query()->count()), 
-                
+                        'all' => Tab::make('Semua Booking')
+                ->modifyQueryUsing(fn (Builder $query) => $query
+                    ->where('booking_status', '!=', 'pending_payment') 
+                    ->orderBy('booking_date', 'desc')->orderBy('queue_number', 'asc'))
+                ->badge(Booking::query()->where('booking_status', '!=', 'pending_payment')->count()), 
         ];
     }
 }

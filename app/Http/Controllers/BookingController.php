@@ -18,12 +18,9 @@ use Midtrans\Config;
 
 class BookingController extends Controller
 {
-    
     protected static function getShopHoursForDate(Carbon $date): object
     {
         $date = $date->setTimezone(config('app.timezone'));
-
-
         $defaultHours = DefaultOperatingHour::where('day_of_week', $date->dayOfWeek)->first();
         if ($defaultHours) {
             return (object) [
@@ -32,7 +29,6 @@ class BookingController extends Controller
                 'close_time' => $defaultHours->close_time ? Carbon::parse($date->toDateString() . ' ' . $defaultHours->close_time->format('H:i:s'), config('app.timezone')) : null,
             ];
         }
-
         return (object) [
             'is_closed' => true,
             'open_time' => null,
@@ -57,20 +53,26 @@ class BookingController extends Controller
     /**
      * Tampilkan form booking baru.
      */
-    public function create(): \Illuminate\View\View | \Illuminate\Http\RedirectResponse
-    {
+    public function create(): \Illuminate\View\View | \Illuminate\Http\RedirectResponse {
         $services = Service::all(['id', 'name', 'price', 'duration_minutes']);
         $loggedInUser = Auth::user();
 
         if ($loggedInUser) {
-            $existingActiveBooking = Booking::where('user_id', $loggedInUser->id)
-                                            ->where('booking_status', 'active')
+            $ongoingBooking = Booking::where('user_id', $loggedInUser->id)
+                                            ->whereIn('booking_status', ['active', 'pending_payment'])
                                             ->first();
-            if ($existingActiveBooking) {
-                return redirect()->route('booking.show', $existingActiveBooking->id)->with('error', 'Anda sudah memiliki booking aktif. Mohon selesaikan booking sebelumnya.');
+            if ($ongoingBooking) {
+                
+                if ($ongoingBooking->booking_status === 'active') {
+                    return redirect()->route('booking.show', $ongoingBooking->id)
+                        ->with('error', 'Anda sudah memiliki booking aktif. Mohon selesaikan booking sebelumnya.');
+                }
+                if ($ongoingBooking->booking_status === 'pending_payment') {
+                    return redirect()->route('booking.history')
+                        ->with('info', 'Anda memiliki tagihan yang belum dibayar. Silakan lanjutkan pembayaran dari riwayat booking Anda.');
+                }
             }
         }
-
         return view('booking.create', [
             'services' => $services,
             'minBookingDate' => Carbon::today(config('app.timezone'))->format('Y-m-d'),
@@ -81,26 +83,32 @@ class BookingController extends Controller
     /**
      * Simpan booking baru ke database.
      */
-    public function store(Request $request): \Illuminate\View\View | \Illuminate\Http\RedirectResponse
-    {
+    public function store(Request $request): \Illuminate\View\View | \Illuminate\Http\RedirectResponse {
         $user = Auth::user();
-        
+        if ($user) {
+            $ongoingBooking = Booking::where('user_id', $user->id)
+                ->whereIn('booking_status', ['active', 'pending_payment'])
+                ->exists();  
+            if ($ongoingBooking) {
+                return back()->with('error', 'Anda sudah memiliki booking aktif atau tagihan yang belum dibayar.');
+            }
+        }
+                   
         $customerNameRules = ['string', 'max:255'];
         if (!$user) {
             $customerNameRules[] = 'required';
-            $customerNameRules[] = function ($attribute, $value, \Closure $fail) use ($request) {
-                $existingActiveWalkin = Booking::where('customer_name', $value)
+            $customerNameRules[] = function ($attribute, $value, \Closure $fail) {
+                $existingWalkin = Booking::where('customer_name', $value)
                                                 ->where('booking_type', 'walk-in')
-                                                ->where('booking_status', 'active')
+                                                ->whereIn('booking_status', ['active', 'pending_payment']) 
                                                 ->exists();
-                if ($existingActiveWalkin) {
-                    $fail('Pelanggan walk-in dengan nama ini sudah memiliki booking aktif. Gunakan nama lain atau selesaikan booking sebelumnya.');
+                if ($existingWalkin) {
+                    $fail('Pelanggan walk-in dengan nama ini sudah memiliki booking yang sedang berjalan.');
                 }
             };
         } else {
             $customerNameRules[] = 'nullable';
         }
-
         $rules = [
             'selectedServices' => ['required', 'array', 'min:1'],
             'selectedServices.*' => ['exists:services,id'],
@@ -122,20 +130,20 @@ class BookingController extends Controller
                     }
                 },
             ],
+
             'booking_time' => [
                 'nullable', 'date_format:H:i',
                 function ($attribute, $value, \Closure $fail) use ($request) {
+                if (!$value) return;
                     $selectedDate = Carbon::parse($request->booking_date, config('app.timezone'));
                     $inputTime = $value ? Carbon::parse($value) : null;
                     $dateTimeInput = $inputTime ? $selectedDate->copy()->setTime($inputTime->hour, $inputTime->minute, $inputTime->second) : null;
-
                     $shopHours = self::getShopHoursForDate($selectedDate);
 
                     if ($shopHours->is_closed) {
                         $fail('Barbershop tutup pada tanggal ini.');
                         return;
                     }
-
                     if ($dateTimeInput) {
                         if ($shopHours->open_time && $shopHours->close_time) {
                             if (!$dateTimeInput->between($shopHours->open_time, $shopHours->close_time, true)) {
@@ -149,84 +157,74 @@ class BookingController extends Controller
                             $fail('Jam booking tidak bisa di masa lalu.');
                         }
                     }
-                    
                     if ($dateTimeInput) {
                         $existingBookingAtSameTime = Booking::where('booking_date', $selectedDate->toDateString())
-                                                            ->whereTime('booking_time', $dateTimeInput->toTimeString())
-                                                            ->where('booking_status', 'active')
-                                                            ->exists();
-                        if ($existingBookingAtSameTime) {
-                            $fail('Sudah ada booking aktif pada tanggal dan jam ini. Mohon pilih waktu lain.');
-                        }
+                                                    ->whereTime('booking_time', $dateTimeInput->toTimeString())
+                                                    ->whereIn('booking_status', ['active', 'pending_payment']) 
+                                                    ->exists();
+                if ($existingBookingAtSameTime) {
+                    $fail('Sudah ada booking atau tagihan untuk jam ini. Mohon pilih waktu lain.');
+                }
                     }
                 },
             ],
         ]);
+            $services = Service::find($request->selectedServices);
+            $totalPrice = $services->sum('price');
+            $totalDurationMinutes = $services->sum('duration_minutes');
 
-       
+            $bookingData = [
+                'booking_type' => $user ? 'online' : 'walk-in',
+                'user_id' => $user ? $user->id : null,
+                'customer_name' => $user ? $user->name : $request->customer_name,
+                'customer_phone' => $user ? (Auth::user()->phone ?? null) : $request->customer_phone,
+                'booking_date' => $request->booking_date,
+                'booking_time' => $request->booking_time ? Carbon::parse($request->booking_time)->format('H:i:s') : null,
+                'total_price' => $totalPrice,
+                'total_duration_minutes' => $totalDurationMinutes,
+                'notes' => $request->notes,
+                
+                'booking_status' => 'pending_payment', 
+                'payment_status' => 'pending',        
+                'arrival_status' => 'pending',        
+            ];
+            $booking = null;
+            DB::transaction(function () use ($bookingData, $request, &$booking) {
+            $booking = Booking::create($bookingData);
+            $booking->services()->attach($request->selectedServices);
+        });
 
-        $services = Service::find($request->selectedServices);
-        $totalPrice = $services->sum('price');
-        $totalDurationMinutes = $services->sum('duration_minutes');
+        $orderId = 'ORDER-' . $booking->id . '-' . now()->timestamp;
+        $booking->midtrans_order_id = $orderId; 
+        $booking->save();
 
-        $bookingData = [
-            'booking_type' => $user ? 'online' : 'walk-in',
-            'user_id' => $user ? $user->id : null,
-            'customer_name' => $user ? $user->name : $request->customer_name,
-            'customer_phone' => $user ? (Auth::user()->phone ?? null) : $request->customer_phone,
-            'booking_date' => $request->booking_date,
-            'booking_time' => $request->booking_time ? Carbon::parse($request->booking_time)->format('H:i:s') : null,
-            'total_price' => $totalPrice,
-            'total_duration_minutes' => $totalDurationMinutes,
-            'notes' => $request->notes,
-            'arrival_status' => 'waiting',
-            'booking_status' => 'active',
-        ];
+        \Midtrans\Config::$serverKey = config('midtrans.server_key');
+        \Midtrans\Config::$isProduction = config('midtrans.is_production');
+        \Midtrans\Config::$isSanitized = true;
+        \Midtrans\Config::$is3ds = true;
 
-        $booking = null;
-
-
-        DB::transaction(function () use ($bookingData, $request, &$booking) {
-        $booking = Booking::create($bookingData);
-        $booking->services()->attach($request->selectedServices);
-       
-    });
-
-    // Midtrans Snap config
-    \Midtrans\Config::$serverKey = config('midtrans.server_key');
-    \Midtrans\Config::$isProduction = config('midtrans.is_production');
-    \Midtrans\Config::$isSanitized = true;
-    \Midtrans\Config::$is3ds = true;
-
-    // Buat data Snap transaction
-    $snapPayload = [
-        'transaction_details' => [
-            'order_id' => 'ORDER-' . $booking->id . '-' . time(),
+        $snapPayload = [
+            'transaction_details' => [
+            'order_id' => $orderId, 
             'gross_amount' => (int) $booking->total_price,
         ],
-        'customer_details' => [
-            'first_name' => $booking->customer_name,
-            'phone' => $booking->customer_phone,
-        ],
-        'callbacks' => [
-            'finish' => route('payment.success', $booking->id),
-        ],
-    ];
+            'customer_details' => [
+                'first_name' => $booking->customer_name,
+                'phone' => $booking->customer_phone,
+            ],
+            'callbacks' => [
+                'finish' => route('payment.success', $booking->id),
+            ],
+        ];
 
-    // Buat Snap token
-    $snapToken = Snap::getSnapToken($snapPayload);
+        $snapToken = Snap::getSnapToken($snapPayload);
+        $booking->snap_token = $snapToken;
+        $booking->save();
 
-    // Simpan snap token di booking (opsional)
-    $booking->snap_token = $snapToken;
-    $booking->save();
-
-    // Redirect ke view dengan Snap JS
-    return view('booking.payment', [
-        'snapToken' => $snapToken,
-        'booking' => $booking,
-    ]);
-
-        
+        return view('booking.payment', [
+            'snapToken' => $snapToken,
+            'booking' => $booking,
+        ]);  
     }
 
     
@@ -234,31 +232,21 @@ class BookingController extends Controller
     /**
      * Tampilkan detail booking (untuk pelanggan).
      */
-    public function show(Booking $booking): \Illuminate\View\View
-    {
-        
+    public function show(Booking $booking): \Illuminate\View\View {
         if (Auth::user() && Auth::user()->id !== $booking->user_id && Auth::user()->role !== 'admin') {
             abort(403, 'Unauthorized action.');
         }
 
         $booking->load('services');
-
         $queuePosition = '-';
         $estimatedWaitTime = 'Tidak tersedia'; 
 
         if ($booking->booking_status === 'active' && $booking->payment_status === 'paid'){
-            
-            
             Booking::recalculateQueueNumbersAndSortOrder($booking->booking_date->toDateString());
             $booking->refresh(); 
-
-            
-            
             $queuePosition = $booking->sort_order ?? '-';
 
-            
             if ($booking->booking_time) {
-                
                 $scheduledTime = Carbon::parse($booking->booking_date->toDateString() . ' ' . $booking->booking_time->format('H:i:s'), config('app.timezone'));
                 $now = Carbon::now(config('app.timezone'));
 
@@ -266,7 +254,6 @@ class BookingController extends Controller
                     $diffInMinutes = $now->diffInMinutes($scheduledTime);
                     $hours = floor($diffInMinutes / 60);
                     $minutes = $diffInMinutes % 60;
-                    
                     $estimatedWaitTime = '';
                     if ($hours > 0) {
                         $estimatedWaitTime .= $hours . ' jam ';
@@ -278,8 +265,7 @@ class BookingController extends Controller
             } else {
                 
                 $estimatedWaitTime = 'Tidak tersedia untuk walk-in';
-            }
-            
+            }  
         }
 
         return view('booking.show', [
@@ -292,14 +278,10 @@ class BookingController extends Controller
     /**
      * Tampilkan form edit booking.
      */
-    public function edit(Booking $booking): \Illuminate\View\View | \Illuminate\Http\RedirectResponse
-    {
-        
+    public function edit(Booking $booking): \Illuminate\View\View | \Illuminate\Http\RedirectResponse {
         if (Auth::user() && Auth::user()->id !== $booking->user_id && Auth::user()->role !== 'admin') {
             abort(403, 'Anda tidak diizinkan mengedit booking ini.');
         }
-
-        
         if ($booking->booking_status !== 'active') {
             return redirect()->route('booking.show', $booking->id)->with('error', 'Booking ini tidak dapat diedit karena statusnya tidak aktif.');
         }
@@ -316,14 +298,10 @@ class BookingController extends Controller
     /**
      * Update booking yang ada.
      */
-    public function update(Request $request, Booking $booking): \Illuminate\Http\RedirectResponse
-    {
-        
+    public function update(Request $request, Booking $booking): \Illuminate\Http\RedirectResponse {
         if (Auth::user() && Auth::user()->id !== $booking->user_id && Auth::user()->role !== 'admin') {
             abort(403, 'Anda tidak diizinkan memperbarui booking ini.');
         }
-
-        
         if ($booking->booking_status !== 'active') {
             return redirect()->route('booking.show', $booking->id)->with('error', 'Booking ini tidak dapat diupdate karena statusnya tidak aktif.');
         }
@@ -353,28 +331,24 @@ class BookingController extends Controller
                     $selectedDate = Carbon::parse($request->booking_date, config('app.timezone'));
                     $inputTime = $value ? Carbon::parse($value) : null;
                     $dateTimeInput = $inputTime ? $selectedDate->copy()->setTime($inputTime->hour, $inputTime->minute, $inputTime->second) : null;
-
                     $shopHours = self::getShopHoursForDate($selectedDate);
 
                     if ($shopHours->is_closed) {
                         $fail('Barbershop tutup pada tanggal ini.');
                         return;
                     }
-
                     if ($dateTimeInput) {
                         if ($shopHours->open_time && $shopHours->close_time) {
                             if (!$dateTimeInput->between($shopHours->open_time, $shopHours->close_time, true)) {
                                             $fail("Jam booking harus antara {$shopHours->open_time->format('H:i')} dan {$shopHours->close_time->format('H:i')}.");
-                                        }
+                                }
                         } else {
                             $fail('Jam operasional tidak ditemukan untuk tanggal ini. Mohon atur di pengaturan Jadwal Default.');
                         }
-
                         if ($selectedDate->isToday() && $dateTimeInput->lt(Carbon::now(config('app.timezone')))) {
                             $fail('Jam booking tidak bisa di masa lalu.');
                         }
                     }
-                    
                     if ($dateTimeInput) {
                         $existingBookingAtSameTime = Booking::where('booking_date', $selectedDate->toDateString())
                                                             ->whereTime('booking_time', $dateTimeInput->toTimeString())
@@ -392,7 +366,6 @@ class BookingController extends Controller
         $services = Service::find($request->selectedServices);
         $totalPrice = $services->sum('price');
         $totalDurationMinutes = $services->sum('duration_minutes');
-
         $bookingData = [
             'booking_date' => $request->booking_date,
             'booking_time' => $request->booking_time ? Carbon::parse($request->booking_time)->format('H:i:s') : null,
@@ -413,37 +386,30 @@ class BookingController extends Controller
     /**
      * Batalkan booking pelanggan.
      */
-    public function destroy(Booking $booking): \Illuminate\Http\RedirectResponse
-    {
-        
-        if (Auth::user() && Auth::user()->id !== $booking->user_id && Auth::user()->role !== 'admin') {
-            abort(403, 'Anda tidak diizinkan membatalkan booking ini.');
-        }
+        public function destroy(Booking $booking): \Illuminate\Http\RedirectResponse{
+            if (Auth::user()->id !== $booking->user_id && Auth::user()->role !== 'admin') {
+                abort(403, 'Anda tidak diizinkan membatalkan booking ini.');
+            }
+            if ($booking->booking_status !== 'pending_payment') {
+                return redirect()->route('booking.history')
+                    ->with('error', 'Booking yang sudah aktif tidak bisa dibatalkan langsung, silakan ajukan refund.');
+            }
 
-        
-        if ($booking->booking_status !== 'active') {
-            return redirect()->route('booking.show', $booking->id)->with('error', 'Booking ini tidak dapat dibatalkan karena statusnya tidak aktif.');
-        }
-
-        DB::transaction(function () use ($booking) {
             $booking->update([
                 'booking_status' => 'cancelled',
+                'payment_status' => 'cancelled', 
                 'arrival_status' => 'cancelled',
-                'sort_order' => null,
-                'estimated_turn_time' => null,
             ]);
-            Booking::recalculateQueueNumbersAndSortOrder($booking->booking_date->toDateString());
-        });
 
-        return redirect()->route('booking.history')->with('success', 'Booking Anda berhasil dibatalkan.');
-    }
+            return redirect()->route('booking.history')->with('success', 'Tagihan booking Anda berhasil dibatalkan.');
+        }
 
     /**
      * Tampilkan riwayat booking pelanggan.
      */
-    public function history(): \Illuminate\View\View
-    {
+    public function history(): \Illuminate\View\View {
         $user = Auth::user();
+        
         if (!$user) {
             return redirect()->route('login');
         }
@@ -459,114 +425,140 @@ class BookingController extends Controller
         ]);
     }
 
-    public function paymentSuccess(Booking $booking)
-{
-    // Tandai bahwa pembayaran sudah sukses
-    $booking->payment_status = 'paid';
-    $booking->save();
-
-    // Hitung ulang semua antrean di tanggal tersebut
-    Booking::recalculateQueueNumbersAndSortOrder($booking->booking_date->toDateString());
-
-    // Dapatkan antrean booking ini (pastikan booking-nya ter-refresh)
-    $booking->refresh();
-
-    // Kalau booking ini belum punya queue_number, beri nomor di akhir
-    if (!$booking->queue_number) {
-        $lastQueueNumber = Booking::where('booking_date', $booking->booking_date)
-                                ->where('booking_status', 'active')
-                                ->where('payment_status', 'paid')
-                                ->max('queue_number');
-
-        $booking->queue_number = $lastQueueNumber ? $lastQueueNumber + 1 : 1;
-        $booking->sort_order = $booking->queue_number;
+    public function paymentSuccess(Booking $booking) {
+    
+        $booking->payment_status = 'paid';
         $booking->save();
+        Booking::recalculateQueueNumbersAndSortOrder($booking->booking_date->toDateString());
+        $booking->refresh();
+        if (!$booking->queue_number) {
+            $lastQueueNumber = Booking::where('booking_date', $booking->booking_date)
+                                        ->where('booking_status', 'active')
+                                        ->where('payment_status', 'paid')
+                                        ->max('queue_number');
+            $booking->queue_number = $lastQueueNumber ? $lastQueueNumber + 1 : 1;
+            $booking->sort_order = $booking->queue_number;
+            $booking->save();
+        }
+
+        return redirect()->route('booking.show', $booking->id)->with('success', 'Pembayaran berhasil. Anda telah mendapat nomor antrean.');
     }
 
-    return redirect()->route('booking.show', $booking->id)->with('success', 'Pembayaran berhasil. Anda telah mendapat nomor antrean.');
-}
 
+    public function pay(Booking $booking) {
+        if ($booking->payment_status !== 'unpaid') {
+            return redirect()->back()->with('error', 'Booking ini sudah dibayar.');
+        }
 
-public function pay(Booking $booking)
-{
-    if ($booking->payment_status !== 'unpaid') {
-        return redirect()->back()->with('error', 'Booking ini sudah dibayar.');
+        $params = [
+            'transaction_details' => [
+                'order_id' => 'BOOK-' . $booking->id,
+                'gross_amount' => $booking->total_price,
+            ],
+            'customer_details' => [
+                'first_name' => $booking->customer_name,
+                'email' => $booking->customer_email ?? 'dummy@email.com',
+            ],
+        ];
+
+        \Config::set('midtrans.server_key', env('MIDTRANS_SERVER_KEY'));
+        \Config::set('midtrans.client_key', env('MIDTRANS_CLIENT_KEY'));
+        \Config::set('midtrans.is_production', env('MIDTRANS_IS_PRODUCTION', false));
+        \Config::set('midtrans.sanitize', true);
+        \Config::set('midtrans.use_3ds', true);
+        \Config::set('midtrans.server_key', config('midtrans.server_key'));
+        \Config::set('midtrans.client_key', config('midtrans.client_key'));
+
+        \Midtrans\Config::$serverKey = config('midtrans.server_key');
+        \Midtrans\Config::$isProduction = config('midtrans.is_production');
+        \Midtrans\Config::$isSanitized = config('midtrans.sanitize');
+        \Midtrans\Config::$is3ds = config('midtrans.use_3ds');
+
+        $snapToken = Snap::getSnapToken($params);
+
+        return view('booking.payment', compact('booking', 'snapToken'));
     }
 
-    // Buat Snap Token ulang
-    $params = [
-        'transaction_details' => [
-            'order_id' => 'BOOK-' . $booking->id,
-            'gross_amount' => $booking->total_price,
-        ],
-        'customer_details' => [
-            'first_name' => $booking->customer_name,
-            'email' => $booking->customer_email ?? 'dummy@email.com',
-        ],
-    ];
 
-    \Config::set('midtrans.server_key', env('MIDTRANS_SERVER_KEY'));
-    \Config::set('midtrans.client_key', env('MIDTRANS_CLIENT_KEY'));
-    \Config::set('midtrans.is_production', env('MIDTRANS_IS_PRODUCTION', false));
-    \Config::set('midtrans.sanitize', true);
-    \Config::set('midtrans.use_3ds', true);
+    public function submitRefund(Request $request, $id) {
+        
+        $request->validate([
+            'refund_reason' => 'required|string|min:10',
+            'contact_whatsapp' => 'required|string|min:10|max:15',
+            'refund_method' => 'required|string',
+            'account_number' => 'required|string|min:5|max:25',
+        ]);
 
-    \Config::set('midtrans.server_key', config('midtrans.server_key'));
-    \Config::set('midtrans.client_key', config('midtrans.client_key'));
+        $booking = Booking::findOrFail($id);
 
-    \Midtrans\Config::$serverKey = config('midtrans.server_key');
-    \Midtrans\Config::$isProduction = config('midtrans.is_production');
-    \Midtrans\Config::$isSanitized = config('midtrans.sanitize');
-    \Midtrans\Config::$is3ds = config('midtrans.use_3ds');
+        
 
-    $snapToken = Snap::getSnapToken($params);
+        $booking->update([
+            'refund_status' => 'requested',
+            'refund_reason' => $request->refund_reason,
+        ]);
 
-    // Tampilkan halaman pembayaran ulang
-    return view('booking.payment', compact('booking', 'snapToken'));
-}
+        
+        RefundRequest::create([
+            'booking_id' => $booking->id,
+            'user_id' => $booking->user_id,
+            'reason' => $request->refund_reason,
+            'status' => 'pending',
+            'contact_whatsapp' => $request->contact_whatsapp,
+            'refund_method' => $request->refund_method,
+            'account_number' => $request->account_number,
+        ]);
 
-
-public function submitRefund(Request $request, $id)
-{
-    $request->validate([
-        'refund_reason' => 'required|string|min:10',
-    ]);
-
-    $booking = Booking::findOrFail($id);
-
-    if ($booking->payment_status !== 'paid' || $booking->refund_status !== 'none') {
-        return redirect()->back()->with('error', 'Refund tidak bisa diproses.');
+        return redirect()->route('booking.show', $booking->id)
+            ->with('success', 'Permintaan refund berhasil dikirim.');
     }
 
-    $booking->update([
-        'refund_status' => 'requested',
-        'refund_reason' => $request->refund_reason,
-    ]);
+    public function showRefundForm($id)
+    {
+        $booking = Booking::findOrFail($id);
 
-    // Simpan ke tabel refund_requests
-    RefundRequest::create([
-        'booking_id' => $booking->id,
-        'user_id' => $booking->user_id,
-        'reason' => $request->refund_reason,
-        'status' => 'pending',
-        'refund_account' => null, // isi jika ada input rekening
-    ]);
+        if ($booking->payment_status !== 'paid') {
+            return redirect()->back()->with('error', 'Booking belum dibayar dan tidak bisa direfund.');
+        }
 
-    return redirect()->route('booking.show', $booking->id)
-        ->with('success', 'Permintaan refund berhasil dikirim. Admin akan meninjau permintaan Anda.');
-}
-
-public function showRefundForm($id)
-{
-    $booking = Booking::findOrFail($id);
-
-    if ($booking->payment_status !== 'paid') {
-        return redirect()->back()->with('error', 'Booking belum dibayar dan tidak bisa direfund.');
+        return view('booking.refund-form', compact('booking'));
     }
 
-    return view('booking.refund-form', compact('booking'));
-}
+    public function getBookingStatusJson(Booking $booking) {
+    
+        if (auth()->id() !== $booking->user_id) {
+            return response()->json(['error' => 'Unauthorized'], 403);
+        }
+    
+        $queuePosition = '-';
+        $estimatedWaitTime = 'Tidak tersedia';
 
+        if ($booking->booking_status === 'active' && $booking->payment_status === 'paid') {
+            
+            $booking->refresh(); 
+            $queuePosition = $booking->sort_order ?? '-';
+            
+            
+            if ($booking->booking_time) {
+                $scheduledTime = Carbon::parse($booking->booking_date->toDateString() . ' ' . $booking->booking_time->format('H:i:s'));
+                $now = Carbon::now();
+                if ($scheduledTime->greaterThan($now)) {
+                    $estimatedWaitTime = $now->diffForHumans($scheduledTime, true) . ' lagi';
+                } else {
+                    $estimatedWaitTime = 'Sekarang atau sudah lewat';
+                }
+            } else {
+                $estimatedWaitTime = 'Tidak tersedia untuk walk-in';
+            }
+        }
 
+        return response()->json([
+            'queue_position' => $queuePosition,
+            'estimated_wait_time' => $estimatedWaitTime,
+            'booking_status' => ucfirst($booking->booking_status),
+            'arrival_status' => ucfirst($booking->arrival_status),
+            'booking_time'        => $booking->booking_time ? $booking->booking_time->format('H:i') : '-',
 
+        ]);
+    }
 }

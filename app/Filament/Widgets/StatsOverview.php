@@ -16,27 +16,24 @@ class StatsOverview extends BaseWidget
         $today = Carbon::today(config('app.timezone'));
 
         $activeBookingsToday = Booking::whereDate('booking_date', $today)
-                                    ->where('booking_status', 'active')
-                                    ->count();
+                                        ->where('booking_status', 'active')
+                                        ->count();
 
         $completedBookingsToday = Booking::whereDate('booking_date', $today)
                                         ->where('booking_status', 'completed')
                                         ->count();
 
         $totalRevenueToday = Booking::whereDate('booking_date', $today)
-                                    ->where('booking_status', 'completed')
-                                    ->sum('total_price');
+                                        ->where('booking_status', 'completed')
+                                        ->sum('total_price');
 
         $allTimeBookings = Booking::count();
         $allTimeRevenue = Booking::where('booking_status', 'completed')->sum('total_price');
 
-        
-        
         $nextInQueueCount = Booking::whereDate('booking_date', $today)
-                                ->where('booking_status', 'active')
-                                ->orderBy('sort_order', 'asc')
-                                ->count();
-
+                                        ->where('booking_status', 'active')
+                                        ->orderBy('sort_order', 'asc')
+                                        ->count();
 
         return [
             Stat::make('Booking Aktif Hari Ini', $activeBookingsToday)

@@ -7,21 +7,18 @@ use Illuminate\Support\Carbon;
 
 class DefaultOperatingHourObserver
 {
-    private function getDayName(int $dayOfWeek): string
-    {
+    private function getDayName(int $dayOfWeek): string {
         $days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
         return $days[$dayOfWeek] ?? 'Tidak Diketahui';
     }
 
-    public function created(DefaultOperatingHour $defaultOperatingHour): void
-    {
+    public function created(DefaultOperatingHour $defaultOperatingHour): void {
         $openTime = $defaultOperatingHour->open_time ? $defaultOperatingHour->open_time->setTimezone(config('app.timezone'))->format('H:i') : '-';
         $closeTime = $defaultOperatingHour->close_time ? $defaultOperatingHour->close_time->setTimezone(config('app.timezone'))->format('H:i') : '-';
 
     }
 
-    public function updated(DefaultOperatingHour $defaultOperatingHour): void
-    {
+    public function updated(DefaultOperatingHour $defaultOperatingHour): void {
         $changes = $defaultOperatingHour->getChanges();
         if (empty($changes)) return;
 
@@ -47,8 +44,7 @@ class DefaultOperatingHourObserver
 
     }
 
-    public function deleted(DefaultOperatingHour $defaultOperatingHour): void
-    {
-        
+    public function deleted(DefaultOperatingHour $defaultOperatingHour): void {
+        // 
     }
 }

@@ -26,8 +26,7 @@ use App\Filament\Widgets\BookingStatusChart;
 
 class AdminPanelProvider extends PanelProvider
 {
-    public function panel(Panel $panel): Panel
-    {
+    public function panel(Panel $panel): Panel {
         return $panel
             ->default()
             ->id('admin')
@@ -61,9 +60,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-                
-                EnsureUserIsAdmin::class, 
-                
+                EnsureUserIsAdmin::class,
             ]);
     }
 }

@@ -20,6 +20,7 @@ use Livewire\Attributes\Url;
 use App\Models\DefaultOperatingHour;
 use App\Models\SpecialOperatingHour;
 use App\Models\ActivityLog; 
+use Filament\Tables\Actions\Action;
 
 
 class BookingResource extends Resource
@@ -95,18 +96,20 @@ class BookingResource extends Resource
                                 }
                                 $set('booking_date', $get('booking_date'));
                             })
+
                             ->rules([
-                                function (Get $get) {
-                                    return function (string $attribute, $value, \Closure $fail) use ($get) {
+                                function (Get $get) use ($form) {
+                                    return function (string $attribute, $value, \Closure $fail) use ($get, $form) {
                                         if (empty($value)) {
                                             return;
+                                        }                                    
+                                        $query = Booking::where('user_id', $value)
+                                            ->whereIn('booking_status', ['active', 'pending_payment']);
+                                        if ($record = $form->getRecord()) {
+                                            $query->where('id', '!=', $record->id);
                                         }
-
-                                        $existingActiveBooking = Booking::where('user_id', $value)
-                                                                        ->where('booking_status', 'active')
-                                                                        ->exists();
-                                        if ($existingActiveBooking) {
-                                            $fail('Pelanggan ini sudah memiliki booking aktif dan tidak dapat membuat booking baru.');
+                                        if ($query->exists()) {
+                                            $fail('Pelanggan ini sudah memiliki booking lain yang sedang berjalan.');
                                         }
                                     };
                                 },
@@ -244,6 +247,25 @@ class BookingResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->headerActions([
+            Action::make('reorder_by_time')
+                ->label('Urutkan Ulang Sesuai Jam')
+                ->icon('heroicon-o-clock')
+                ->color('warning')
+                ->requiresConfirmation()
+                ->modalHeading('Urutkan Ulang Antrean')
+                ->modalDescription('Apakah Anda yakin ingin mengurutkan ulang semua antrean aktif untuk hari ini berdasarkan jam booking? Urutan manual akan di-reset.')
+                ->action(function () {
+                    
+                    Booking::recalculateQueueNumbersAndSortOrder(today()->toDateString());
+
+                    
+                    \Filament\Notifications\Notification::make()
+                        ->title('Antrean berhasil diurutkan ulang.')
+                        ->success()
+                        ->send();
+                }),
+        ])
             ->columns([
                 Tables\Columns\TextColumn::make('sort_order')
                     ->label('Antrean')
@@ -325,6 +347,7 @@ class BookingResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->reorderable('sort_order', true)
+            
             ->defaultSort('sort_order', 'asc')
             
             ->actions([
@@ -437,7 +460,16 @@ class BookingResource extends Resource
         } else {
             $data['total_duration_minutes'] = 0;
         }
-        
+
+        $data['payment_status'] = 'paid';
+        $data['booking_status'] = 'active';
+        $data['arrival_status'] = 'waiting';
+        $lastQueueNumber = Booking::where('booking_date', $data['booking_date'])
+                            ->where('payment_status', 'paid')
+                            ->max('queue_number');
+        $newQueueNumber = ($lastQueueNumber ?? 0) + 1;
+        $data['queue_number'] = $newQueueNumber;
+        $data['sort_order'] = $newQueueNumber;
         return $data;
     }
 

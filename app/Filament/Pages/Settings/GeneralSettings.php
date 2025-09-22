@@ -19,14 +19,10 @@ class GeneralSettings extends Page implements HasForms
     protected static ?string $navigationGroup = 'Pengaturan';
     protected static ?string $title = 'Pengaturan Umum Barbershop';
     protected static ?string $slug = 'general-settings';
-
     protected static string $view = 'filament.pages.settings.general-settings';
-
     protected static bool $shouldRegisterNavigation = false; 
     
-
     public ?array $data = [];
-
     public function mount(): void
     {
         $this->form->fill([

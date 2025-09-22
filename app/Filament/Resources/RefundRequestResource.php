@@ -25,53 +25,74 @@ class RefundRequestResource extends Resource
     {
         return $form
             ->schema([
-                Textarea::make('reason')
-                    ->label('Alasan Refund')
-                    ->disabled(),
+                Forms\Components\Section::make('Detail Pengembalian Dana')
+            ->schema([
+                Forms\Components\Grid::make(2)
+                    ->schema([
+                        Forms\Components\TextInput::make('contact_whatsapp')
+                            ->label('Nomor WhatsApp')
+                            ->disabled(),
+                        Forms\Components\TextInput::make('refund_method')
+                            ->label('Metode Refund')
+                            ->disabled(),
+                        Forms\Components\TextInput::make('account_number')
+                            ->label('Nomor Akun/E-Wallet')
+                            ->disabled(),
+                    ]),
+                Forms\Components\Textarea::make('reason')
+                    ->label('Alasan Lengkap dari Pelanggan')
+                    ->disabled()
+                    ->columnSpanFull(),
+            ]),
 
-                Select::make('status')
-                    ->label('Status')
-                    ->options([
-                        'pending' => 'Pending',
-                        'approved' => 'Disetujui',
-                        'rejected' => 'Ditolak',
-                    ])
-                    ->required(),
-            ]);
-    }
-
-    public static function table(Table $table): Table
-    {
-        return $table
-            ->columns([
-                TextColumn::make('booking.queue_number')
-        ->label('Kode Antrean'),
-
-    TextColumn::make('booking.user.name')
-        ->label('Nama Pelanggan'),
-
-    TextColumn::make('reason')->label('Alasan')->limit(50),
-
-    BadgeColumn::make('status')
-        ->label('Status')
-        ->colors([
-            'secondary' => 'pending',
-            'success' => 'approved',
-            'danger' => 'rejected',
-        ]),
-
-    TextColumn::make('created_at')->label('Diajukan')->dateTime('d M Y H:i'),
-            ])
-            ->filters([])
-            ->actions([
-                Tables\Actions\EditAction::make()->label('Tinjau'),
-            ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            Forms\Components\Section::make('Tindakan Admin')
+                ->schema([
+                    Forms\Components\Select::make('status')
+                        ->label('Ubah Status Refund')
+                        ->options([
+                            'pending' => 'Pending',
+                            'approved' => 'Disetujui',
+                            'rejected' => 'Ditolak',
+                        ])
+                        ->required(),
                 ]),
             ]);
     }
+
+    public static function table(Table $table): Table {
+        return $table
+            ->columns([
+                TextColumn::make('booking.queue_number')
+                    ->label('Kode Antrean')
+                    ->searchable(),
+
+                TextColumn::make('user.name')
+                    ->label('Nama Pelanggan')
+                    ->searchable(),
+
+                TextColumn::make('reason')
+                    ->label('Alasan')
+                    ->limit(50)
+                    ->tooltip(fn ($record) => $record->reason), 
+
+                BadgeColumn::make('status')
+                    ->label('Status')
+                    ->colors([
+                        'secondary' => 'pending',
+                        'success' => 'approved',
+                        'danger' => 'rejected',
+                    ]),
+                ])
+                ->filters([])
+                ->actions([
+                    Tables\Actions\EditAction::make()->label('Tinjau'),
+                ])
+                ->bulkActions([
+                    Tables\Actions\BulkActionGroup::make([
+                        Tables\Actions\DeleteBulkAction::make(),
+                    ]),
+                ]);
+        }
 
     public static function getPages(): array
     {

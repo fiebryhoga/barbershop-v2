@@ -20,7 +20,7 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             ServiceSeeder::class,
             SettingsSeeder::class,
-            SpecialOperatingHourSeeder::class,
+            // SpecialOperatingHourSeeder::class,
             
         ]);
 

@@ -48,19 +48,38 @@
                         </div>
                         <p class="text-gray-100 font-bold">Total Harga: {{ Number::currency($booking->total_price, 'IDR') }}</p> 
 
-                        <div class="mt-4 flex justify-end space-x-2">
+                        <div class="mt-4 flex justify-end items-center space-x-2">
+                            {{-- Tombol Lihat Detail selalu ada --}}
                             <a href="{{ route('booking.show', $booking->id) }}" class="inline-flex items-center px-4 py-2 bg-gray-700 border border-transparent rounded-md font-semibold text-xs text-gray-100 uppercase tracking-widest hover:bg-gray-600 transition ease-in-out duration-150"> 
                                 Lihat Detail
                             </a>
+
+                            {{-- JIKA SUDAH DIBAYAR (AKTIF) --}}
                             @if ($booking->booking_status === 'active')
+                                {{-- Tombol Edit --}}
                                 <a href="{{ route('booking.edit', $booking->id) }}" class="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-blue-700 transition ease-in-out duration-150"> 
                                     Edit
                                 </a>
-                                <form method="POST" action="{{ route('booking.destroy', $booking->id) }}" onsubmit="return confirm('Apakah Anda yakin ingin membatalkan booking ini? Aksi ini tidak dapat dibatalkan.');">
+                                {{-- Tombol Ajukan Pembatalan (mengarah ke form refund) --}}
+                                <a href="{{ route('booking.refund.form', $booking->id) }}" class="inline-flex items-center px-4 py-2 bg-yellow-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-yellow-700 transition ease-in-out duration-150">
+                                    Ajukan Pembatalan & Refund
+                                </a>
+
+                            {{-- JIKA BELUM DIBAYAR --}}
+                            @elseif ($booking->booking_status === 'pending_payment')
+                                {{-- Tombol Bayar Sekarang --}}
+                                <form action="{{ route('booking.pay', $booking->id) }}" method="POST">
+                                    @csrf
+                                    <button type="submit" class="inline-flex items-center px-4 py-2 bg-green-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-green-700 transition ease-in-out duration-150">
+                                        Bayar Sekarang
+                                    </button>
+                                </form>
+                                {{-- Tombol Batalkan Langsung (menjalankan method destroy) --}}
+                                <form method="POST" action="{{ route('booking.destroy', $booking->id) }}" onsubmit="return confirm('Apakah Anda yakin ingin membatalkan tagihan ini?');">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="inline-flex items-center px-4 py-2 bg-red-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-red-700 transition ease-in-out duration-150"> 
-                                        Batalkan
+                                        Batalkan Tagihan
                                     </button>
                                 </form>
                             @endif
@@ -77,3 +96,17 @@
     </div>
 </div>
 @endsection
+
+
+
+
+@push('scripts')
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        // Ini Buat Refresh halaman setiap 5 detik (5000 milidetik) yaa
+        setTimeout(function() {
+            window.location.reload();
+        }, 5000); 
+    });
+</script>
+@endpush

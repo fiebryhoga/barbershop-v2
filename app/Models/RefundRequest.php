@@ -10,20 +10,20 @@ class RefundRequest extends Model
     use HasFactory;
 
     protected $fillable = [
-        'booking_id',
-        'user_id',
-        'reason',
-        'status',
-        'refund_account',
-    ];
+    'booking_id',
+    'user_id',
+    'reason',
+    'status',
+    'contact_whatsapp',
+    'refund_method',
+    'account_number',
+];
 
-    public function booking()
-    {
+    public function booking() {
         return $this->belongsTo(Booking::class, 'booking_id');
     }
 
-    public function user()
-    {
+    public function user() {
         return $this->belongsTo(User::class);
     }
 }

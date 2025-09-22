@@ -8,10 +8,8 @@ class CompletedBooking extends Model
 {
     protected $guarded = [];
     protected $casts = ['services_snapshot' => 'array'];
-
-    
-    public function user(): BelongsTo
-    {
+     
+    public function user(): BelongsTo {
         return $this->belongsTo(User::class);
     }
 }

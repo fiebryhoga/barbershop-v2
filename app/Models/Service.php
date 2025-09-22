@@ -25,8 +25,7 @@ class Service extends Model
     /**
      * Satu layanan bisa dimiliki oleh banyak booking.
      */
-    public function bookings(): BelongsToMany
-    {
+    public function bookings(): BelongsToMany {
         return $this->belongsToMany(Booking::class);
     }
 }

@@ -37,8 +37,8 @@ class TransactionResource extends Resource
             ->filters([
                 //
             ])
-            ->actions([]) // Tidak ada tombol edit/delete
-            ->bulkActions([]); // Tidak ada bulk action
+            ->actions([])
+            ->bulkActions([]);
     }
 
     public static function form(Form $form): Form
